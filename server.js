@@ -73,7 +73,15 @@ app.post('/api/registro', async (req, res) => {
   const usuario = await prisma.usuario.create({
     data: { email, password: hash },
   })
-  await enviarNuevoCodigo(usuario)
+    try {
+    await enviarNuevoCodigo(usuario)
+  } catch (error) {
+    console.error('No se pudo enviar el correo:', error.message)
+    return res.status(502).json({
+      error:
+        'Creamos tu cuenta, pero no pudimos enviar el correo. Iniciá sesión y pedí un código nuevo.',
+    })
+  }
 
   res.status(201).json({
     mensaje: 'Te enviamos un código de verificación',
@@ -126,7 +134,14 @@ app.post('/api/reenviar', async (req, res) => {
     const pasaron = (Date.now() - ultimoEnvio) / 1000
 
     if (pasaron >= SEGUNDOS_ENTRE_ENVIOS) {
-      await enviarNuevoCodigo(usuario)
+            try {
+        await enviarNuevoCodigo(usuario)
+      } catch (error) {
+        console.error('No se pudo enviar el correo:', error.message)
+        return res.status(502).json({
+          error: 'No pudimos enviar el correo. Probá de nuevo en unos minutos.',
+        })
+      }
     }
   }
 
