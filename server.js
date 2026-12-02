@@ -15,6 +15,8 @@ const MINUTOS_VIGENCIA = 10
 const MAX_INTENTOS = 5
 const SEGUNDOS_ENTRE_ENVIOS = 60
 
+const COLOR_VALIDO = /^#[0-9a-fA-F]{6}$/
+
 if (!JWT_SECRET) {
   throw new Error('Falta JWT_SECRET en el archivo .env')
 }
@@ -52,6 +54,11 @@ async function enviarNuevoCodigo(usuario) {
     data: { codigoHash, codigoVence, intentos: 0 },
   })
   await enviarCodigo(usuario.email, codigo)
+}
+
+async function categoriaDelUsuario(categoriaId, usuarioId) {
+  if (!Number.isInteger(categoriaId)) return null
+  return prisma.categoria.findFirst({ where: { id: categoriaId, usuarioId } })
 }
 
 app.post('/api/registro', async (req, res) => {
@@ -189,24 +196,50 @@ app.post('/api/tareas', autenticar, async (req, res) => {
     return res.status(400).json({ error: 'El texto es obligatorio' })
   }
 
+  let categoriaId = null
+  if (req.body.categoriaId != null) {
+    categoriaId = Number(req.body.categoriaId)
+    const categoria = await categoriaDelUsuario(categoriaId, req.usuarioId)
+    if (!categoria) {
+      return res.status(400).json({ error: 'Categoría inválida' })
+    }
+  }
+
   const nueva = await prisma.tarea.create({
-    data: { texto, usuarioId: req.usuarioId },
+    data: { texto, usuarioId: req.usuarioId, categoriaId },
   })
   res.status(201).json(nueva)
 })
 
 app.patch('/api/tareas/:id', autenticar, async (req, res) => {
   const id = Number(req.params.id)
-  const completada = req.body.completada
+  const datos = {}
 
-  if (typeof completada !== 'boolean') {
-    return res.status(400).json({ error: 'completada debe ser true o false' })
+  if (typeof req.body.completada === 'boolean') {
+    datos.completada = req.body.completada
+  }
+
+  if ('categoriaId' in req.body) {
+    if (req.body.categoriaId === null) {
+      datos.categoriaId = null
+    } else {
+      const categoriaId = Number(req.body.categoriaId)
+      const categoria = await categoriaDelUsuario(categoriaId, req.usuarioId)
+      if (!categoria) {
+        return res.status(400).json({ error: 'Categoría inválida' })
+      }
+      datos.categoriaId = categoriaId
+    }
+  }
+
+  if (Object.keys(datos).length === 0) {
+    return res.status(400).json({ error: 'No hay nada para actualizar' })
   }
 
   try {
     const actualizada = await prisma.tarea.update({
       where: { id, usuarioId: req.usuarioId },
-      data: { completada },
+      data: datos,
     })
     res.json(actualizada)
   } catch (error) {
@@ -226,6 +259,56 @@ app.delete('/api/tareas/:id', autenticar, async (req, res) => {
   } catch (error) {
     if (error.code === 'P2025') {
       return res.status(404).json({ error: 'Tarea no encontrada' })
+    }
+    throw error
+  }
+})
+
+app.get('/api/categorias', autenticar, async (req, res) => {
+  const categorias = await prisma.categoria.findMany({
+    where: { usuarioId: req.usuarioId },
+    orderBy: { id: 'asc' },
+  })
+  res.json(categorias)
+})
+
+app.post('/api/categorias', autenticar, async (req, res) => {
+  const nombre = (req.body.nombre ?? '').trim()
+  const color = req.body.color ?? ''
+
+  if (nombre === '' || nombre.length > 30) {
+    return res
+      .status(400)
+      .json({ error: 'El nombre es obligatorio (máximo 30 caracteres)' })
+  }
+  if (!COLOR_VALIDO.test(color)) {
+    return res.status(400).json({ error: 'Color inválido' })
+  }
+
+  try {
+    const nueva = await prisma.categoria.create({
+      data: { nombre, color, usuarioId: req.usuarioId },
+    })
+    res.status(201).json(nueva)
+  } catch (error) {
+    if (error.code === 'P2002') {
+      return res
+        .status(409)
+        .json({ error: 'Ya tenés una categoría con ese nombre' })
+    }
+    throw error
+  }
+})
+
+app.delete('/api/categorias/:id', autenticar, async (req, res) => {
+  const id = Number(req.params.id)
+
+  try {
+    await prisma.categoria.delete({ where: { id, usuarioId: req.usuarioId } })
+    res.status(204).send()
+  } catch (error) {
+    if (error.code === 'P2025') {
+      return res.status(404).json({ error: 'Categoría no encontrada' })
     }
     throw error
   }

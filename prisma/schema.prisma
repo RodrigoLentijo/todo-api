@@ -22,6 +22,7 @@ model Usuario {
   codigoVence DateTime?
   intentos    Int       @default(0)
   tareas      Tarea[]
+  categorias Categoria[]
 }
 
 model Tarea {
@@ -31,4 +32,17 @@ model Tarea {
   creadaEn   DateTime @default(now())
   usuarioId  Int
   usuario    Usuario  @relation(fields: [usuarioId], references: [id])
+  categoriaId Int?
+  categoria   Categoria? @relation(fields: [categoriaId], references: [id], onDelete: SetNull)
+}
+
+model Categoria {
+  id        Int     @id @default(autoincrement())
+  nombre    String
+  color     String
+  usuarioId Int
+  usuario   Usuario @relation(fields: [usuarioId], references: [id])
+  tareas    Tarea[]
+
+  @@unique([usuarioId, nombre])
 }
