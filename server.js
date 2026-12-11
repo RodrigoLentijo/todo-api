@@ -314,6 +314,40 @@ app.delete('/api/categorias/:id', autenticar, async (req, res) => {
   }
 })
 
+app.post('/api/cambiar-password', autenticar, async (req, res) => {
+  const actual = req.body.actual ?? ''
+  const nueva = req.body.nueva ?? ''
+
+  if (typeof actual !== 'string' || typeof nueva !== 'string' || nueva.length < 8) {
+    return res
+      .status(400)
+      .json({ error: 'La contraseña nueva debe tener al menos 8 caracteres' })
+  }
+  if (nueva === actual) {
+    return res
+      .status(400)
+      .json({ error: 'La contraseña nueva debe ser distinta de la actual' })
+  }
+
+  const usuario = await prisma.usuario.findUnique({
+    where: { id: req.usuarioId },
+  })
+  const correcta = usuario && (await bcrypt.compare(actual, usuario.password))
+
+  if (!correcta) {
+    return res.status(400).json({ error: 'La contraseña actual no es correcta' })
+  }
+
+  const hash = await bcrypt.hash(nueva, 10)
+  await prisma.usuario.update({
+    where: { id: usuario.id },
+    data: { password: hash },
+  })
+
+  res.json({ mensaje: 'Contraseña actualizada' })
+})
+
+
 app.listen(PUERTO, () => {
   console.log(`API escuchando en http://localhost:${PUERTO}`)
 })
