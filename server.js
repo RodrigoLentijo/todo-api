@@ -29,19 +29,30 @@ function crearToken(usuario) {
   return jwt.sign({ sub: usuario.id }, JWT_SECRET, { expiresIn: '7d' })
 }
 
-function autenticar(req, res, next) {
+async function autenticar(req, res, next) {
   const [tipo, token] = (req.headers.authorization ?? '').split(' ')
   if (tipo !== 'Bearer' || !token) {
     return res.status(401).json({ error: 'Falta el token' })
   }
 
+  let datos
   try {
-    const datos = jwt.verify(token, JWT_SECRET)
-    req.usuarioId = Number(datos.sub)
-    next()
+    datos = jwt.verify(token, JWT_SECRET)
   } catch {
-    res.status(401).json({ error: 'Token inválido o vencido' })
+    return res.status(401).json({ error: 'Token inválido o vencido' })
   }
+
+  const usuario = await prisma.usuario.findUnique({
+    where: { id: Number(datos.sub) },
+    select: { sesionVersion: true },
+  })
+
+  if (!usuario || usuario.sesionVersion !== (datos.ver ?? 0)) {
+    return res.status(401).json({ error: 'La sesión ya no es válida' })
+  }
+
+  req.usuarioId = Number(datos.sub)
+  next()
 }
 
 async function enviarNuevoCodigo(usuario) {
@@ -59,6 +70,14 @@ async function enviarNuevoCodigo(usuario) {
 async function categoriaDelUsuario(categoriaId, usuarioId) {
   if (!Number.isInteger(categoriaId)) return null
   return prisma.categoria.findFirst({ where: { id: categoriaId, usuarioId } })
+}
+
+function crearToken(usuario) {
+  return jwt.sign(
+    { sub: usuario.id, ver: usuario.sesionVersion },
+    JWT_SECRET,
+    { expiresIn: '7d' }
+  )
 }
 
 app.post('/api/registro', async (req, res) => {
@@ -377,6 +396,84 @@ app.patch('/api/perfil', autenticar, async (req, res) => {
   res.json(usuario)
 })
 
+
+app.post('/api/olvide-password', async (req, res) => {
+  const email = String(req.body.email ?? '').trim().toLowerCase()
+  const usuario = email === ''
+    ? null
+    : await prisma.usuario.findUnique({ where: { email } })
+
+  if (usuario && usuario.verificado) {
+    const ultimoEnvio = usuario.resetVence
+      ? usuario.resetVence.getTime() - MINUTOS_VIGENCIA * 60 * 1000
+      : 0
+    const pasaron = (Date.now() - ultimoEnvio) / 1000
+
+    if (pasaron >= SEGUNDOS_ENTRE_ENVIOS) {
+      const codigo = String(randomInt(0, 1000000)).padStart(6, '0')
+
+      await prisma.usuario.update({
+        where: { id: usuario.id },
+        data: {
+          resetHash: await bcrypt.hash(codigo, 10),
+          resetVence: new Date(Date.now() + MINUTOS_VIGENCIA * 60 * 1000),
+        },
+      })
+
+      enviarCodigo(usuario.email, codigo, 'restablecer').catch((error) =>
+        console.error('No se pudo enviar el correo:', error.message)
+      )
+    }
+  }
+
+  res.json({
+    mensaje:
+      'Si el email está registrado, te enviamos un código para restablecer la contraseña',
+  })
+})
+
+app.post('/api/restablecer-password', async (req, res) => {
+  const email = String(req.body.email ?? '').trim().toLowerCase()
+  const codigo = String(req.body.codigo ?? '').trim()
+  const nueva = req.body.nueva
+
+  if (typeof nueva !== 'string' || nueva.length < 8) {
+    return res
+      .status(400)
+      .json({ error: 'La contraseña nueva debe tener al menos 8 caracteres' })
+  }
+
+  const rechazar = () =>
+    res.status(400).json({ error: 'Código incorrecto o vencido. Pedí uno nuevo.' })
+
+  const usuario = await prisma.usuario.findUnique({ where: { email } })
+  if (
+    !usuario ||
+    !usuario.resetHash ||
+    !usuario.resetVence ||
+    usuario.resetVence < new Date()
+  ) {
+    return rechazar()
+  }
+
+  const coincide = await bcrypt.compare(codigo, usuario.resetHash)
+  if (!coincide) {
+    return rechazar()
+  }
+
+  const hash = await bcrypt.hash(nueva, 10)
+  await prisma.usuario.update({
+    where: { id: usuario.id },
+    data: {
+      password: hash,
+      resetHash: null,
+      resetVence: null,
+      sesionVersion: { increment: 1 },
+    },
+  })
+
+  res.json({ mensaje: 'Contraseña actualizada' })
+})
 
 app.listen(PUERTO, () => {
   console.log(`API escuchando en http://localhost:${PUERTO}`)

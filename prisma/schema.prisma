@@ -24,6 +24,9 @@ model Usuario {
   tareas      Tarea[]
   categorias Categoria[]
   nombre String?
+  resetHash     String?
+  resetVence    DateTime?
+  sesionVersion Int       @default(0)
 }
 
 model Tarea {

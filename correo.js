@@ -56,9 +56,15 @@ async function enviarConEthereal(destino, asunto, texto) {
   console.log('Vista previa del correo:', nodemailer.getTestMessageUrl(info))
 }
 
-export async function enviarCodigo(destino, codigo) {
-  const asunto = 'Tu código de verificación'
-  const texto = `Tu código de verificación es ${codigo}. Vence en 10 minutos.`
+export async function enviarCodigo(destino, codigo, motivo = 'verificacion') {
+  const restablecer = motivo === 'restablecer'
+
+  const asunto = restablecer
+    ? 'Código para restablecer tu contraseña'
+    : 'Tu código de verificación'
+  const texto = restablecer
+    ? `Tu código para restablecer la contraseña es ${codigo}. Vence en 10 minutos. Si no lo pediste vos, ignorá este mensaje.`
+    : `Tu código de verificación es ${codigo}. Vence en 10 minutos.`
 
   if (BREVO_API_KEY && MAIL_REMITENTE) {
     await enviarConBrevo(destino, asunto, texto)
