@@ -23,6 +23,7 @@ model Usuario {
   intentos    Int       @default(0)
   tareas      Tarea[]
   categorias Categoria[]
+  nombre String?
 }
 
 model Tarea {

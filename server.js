@@ -347,6 +347,36 @@ app.post('/api/cambiar-password', autenticar, async (req, res) => {
   res.json({ mensaje: 'Contraseña actualizada' })
 })
 
+app.get('/api/perfil', autenticar, async (req, res) => {
+  const usuario = await prisma.usuario.findUnique({
+    where: { id: req.usuarioId },
+    select: { email: true, nombre: true },
+  })
+
+  if (!usuario) {
+    return res.status(404).json({ error: 'Usuario no encontrado' })
+  }
+  res.json(usuario)
+})
+
+app.patch('/api/perfil', autenticar, async (req, res) => {
+  if (typeof req.body.nombre !== 'string') {
+    return res.status(400).json({ error: 'Nombre inválido' })
+  }
+
+  const nombre = req.body.nombre.trim()
+  if (nombre.length > 30) {
+    return res.status(400).json({ error: 'El nombre puede tener hasta 30 caracteres' })
+  }
+
+  const usuario = await prisma.usuario.update({
+    where: { id: req.usuarioId },
+    data: { nombre: nombre === '' ? null : nombre },
+    select: { email: true, nombre: true },
+  })
+  res.json(usuario)
+})
+
 
 app.listen(PUERTO, () => {
   console.log(`API escuchando en http://localhost:${PUERTO}`)
