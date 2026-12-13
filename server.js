@@ -25,9 +25,6 @@ const ORIGENES = (process.env.FRONTEND_URL ?? 'http://localhost:5173').split(','
 app.use(cors({ origin: ORIGENES }))
 app.use(express.json())
 
-function crearToken(usuario) {
-  return jwt.sign({ sub: usuario.id }, JWT_SECRET, { expiresIn: '7d' })
-}
 
 async function autenticar(req, res, next) {
   const [tipo, token] = (req.headers.authorization ?? '').split(' ')
